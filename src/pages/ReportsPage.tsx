@@ -406,8 +406,6 @@ export function ReportsPage() {
       )}
 
       {/* Tab switch — role=tablist + touch target ≥44px */}
-      {/* Toko vs Online — Bu Santi 17 Sep 2026: "Paling nanti di kasih tanda
-          aja ya. Antara e commerce dan offline." Selalu tampil porsinya,
       <div role="tablist" aria-label={lang === "id" ? "Pilih laporan" : "Report category"}
         className="flex gap-2 overflow-x-auto scrollbar-hide">
         {([
