@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
@@ -10,7 +10,13 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
   <link rel="icon" type="image/jpeg" href="/main_logo.jpeg"/>
   <link rel="apple-touch-icon" href="/main_logo.jpeg"/>
-  <title>TBK Santi - Baking Ingredients Depot</title>
+  <!-- Kasir dan halaman login tidak untuk mesin pencari. Dulu tbksanti.id/
+       adalah halaman login ini, dan Google sempat mengindeksnya sebagai
+       "Sign In — Toko Bahan Kue Santi POS". Halaman depan sekarang landing
+       page (bakeshop-ecom/landing.html). nginx juga mengirim X-Robots-Tag. -->
+  <meta name="robots" content="noindex, nofollow"/>
+  <meta name="description" content="Masuk ke akun Toko Bahan Kue Santi."/>
+  <title>Toko Bahan Kue Santi</title>
 </head>
 <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
 </html>

@@ -146,7 +146,10 @@ export default function App() {
 
   // Dynamic page title
   useEffect(() => {
-    const pageName = currentPage ? (t[currentPage as keyof typeof t] as string || t.appName) : t.signIn;
+    // Halaman login juga dipakai customer toko online (tbksanti.id/masuk),
+    // jadi judulnya tanpa "POS".
+    if (!currentPage) { document.title = `${t.signIn} — Toko Bahan Kue Santi`; return; }
+    const pageName = t[currentPage as keyof typeof t] as string || t.appName;
     document.title = `${pageName} — Toko Bahan Kue Santi POS`;
   }, [currentPage, t]);
 
