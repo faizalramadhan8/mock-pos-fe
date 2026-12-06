@@ -7,10 +7,12 @@ import type { User, Category, Product, Order, StockMovement, StockBatch, Supplie
 //   Arus Kas + Laba Rugi bersifat rahasia owner, admin tidak boleh lihat.
 // Owner (superadmin): semua termasuk "finance".
 export const ROLE_PERMISSIONS: Record<Role, PageId[]> = {
-  superadmin: ["dashboard", "pos", "inventory", "orders", "reports", "expenses", "finance", "settings"],
-  admin: ["dashboard", "pos", "inventory", "orders", "reports", "expenses", "settings"],
-  staff: ["pos", "inventory", "orders", "settings"],
-  cashier: ["pos", "settings"],
+  // "online" = Pesanan Online (6 Des 2026): semua karyawan cabang ikut
+  // mengurus pesanan toko online. Siapa boleh apa diatur backend.
+  superadmin: ["dashboard", "pos", "inventory", "orders", "reports", "expenses", "finance", "settings", "online"],
+  admin: ["dashboard", "pos", "inventory", "orders", "reports", "expenses", "settings", "online"],
+  staff: ["pos", "inventory", "orders", "settings", "online"],
+  cashier: ["pos", "settings", "online"],
   user: ["pos", "settings"],
   // Ecom-only roles — di POS gak ada akses (kalau accidental login POS,
   // App.tsx auto-redirect ke /shop/admin). Bu Santi 21 Jul 2026.

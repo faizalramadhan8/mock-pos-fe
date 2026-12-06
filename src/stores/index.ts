@@ -15,6 +15,8 @@ const mapUser = (u: any): User => ({
   id: u.id, name: u.fullname || u.full_name || '', email: u.email, password: '',
   role: u.role, initials: u.initials || '', nik: u.nik, phone: u.phone,
   dateOfBirth: u.date_of_birth, isActive: u.is_active !== false,
+  branchId: u.branch_id || undefined, branchSlug: u.branch_slug || undefined,
+  branchName: u.branch_name || undefined,
 });
 
 const mapPriceTier = (t: any) => ({
@@ -140,6 +142,8 @@ interface AuthState {
   users: User[];
   login: (email: string, pw: string) => Promise<LoginResult>;
   loginDirect: (user: User) => void;
+  /** Login Google. Melempar galat berisi pesan server (mis. akun karyawan ditolak). */
+  loginGoogle: (credential: string) => Promise<void>;
   logout: () => void;
   checkSession: () => Promise<boolean>;
   hasPerm: (page: PageId) => boolean;
@@ -172,6 +176,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
   loginDirect: (user) => set({ user }),
+  loginGoogle: async (credential) => {
+    const res = await authApi.loginGoogle(credential);
+    // Persetujuan perangkat tidak berlaku untuk customer; kalau suatu saat
+    // dinyalakan untuk role user, jangan diam-diam gagal.
+    if (res.code === 202) throw new Error("Perangkat ini menunggu persetujuan toko.");
+    const data = res.body as any;
+    if (!data?.access_token) throw new Error("Login Google gagal. Coba lagi.");
+    setToken(data.access_token);
+    set({ user: mapUser(data.user) });
+  },
   logout: () => {
     authApi.logout().catch(() => {});
     setToken(null);
@@ -182,10 +196,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const res = await authApi.getSession();
       const s = res.body!;
-      set({ user: { id: s.id, name: s.fullname, email: s.email || '', password: '', role: s.role as any, initials: '', isActive: s.is_active } });
+      set({ user: {
+        id: s.id, name: s.fullname, email: s.email || '', password: '', role: s.role as any, initials: '', isActive: s.is_active,
+        branchId: s.branch_id || undefined, branchSlug: s.branch_slug || undefined, branchName: s.branch_name || undefined,
+      } });
       return true;
-    } catch {
-      setToken(null);
+    } catch (e) {
+      // Hanya sesi yang DITOLAK server yang menghapus token. Dulu galat apa
+      // pun (sinyal putus saat kasir membuka POS) ikut menghapusnya, dan
+      // karena token kini cookie bersama, orangnya keluar di semua alamat.
+      const status = (e as { status?: number }).status;
+      if (status === 401 || status === 403) setToken(null);
       return false;
     }
   },
@@ -203,24 +224,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ users: (res.body || []).map(mapUser) });
     } catch { /* ignore */ }
   },
+  // addUser / updateUser MELEMPAR ULANG galat (2 Des 2026). Dulu galatnya
+  // ditelan, jadi form tertutup dengan toast "berhasil" walaupun server
+  // menolak (mis. cabang belum dipilih). Pemanggil wajib await + try/catch.
   addUser: async (user) => {
     try {
       await userApi.create({
         email: user.email, password: user.password || 'bakeshop123',
         fullname: user.name, phone: user.phone, role: user.role,
         nik: user.nik, date_of_birth: user.dateOfBirth,
+        branch_id: user.branchId,
       });
       await get().fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (e: any) { toast.error(e.message); throw e; }
   },
   updateUser: async (id, data) => {
     try {
       await userApi.update(id, {
         fullname: data.name, phone: data.phone, role: data.role,
         nik: data.nik, date_of_birth: data.dateOfBirth,
+        branch_id: data.branchId,
       });
       await get().fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (e: any) { toast.error(e.message); throw e; }
   },
   deleteUser: async (id) => {
     try {
@@ -237,8 +263,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   resetPassword: async (id, pw) => {
     try {
       await userApi.resetPassword(id, pw);
-      toast.success('Password reset');
-    } catch (e: any) { toast.error(e.message); }
+    } catch (e: any) { toast.error(e.message); throw e; }
   },
 }));
 
@@ -1342,7 +1367,7 @@ interface SettingsState {
    * sehingga rekeningnya tampak tersimpan, padahal PATCH-nya tidak pernah
    * membawa kolom itu — hilang begitu halaman dimuat ulang.
    */
-  update: (data: Partial<Pick<SettingsState, "storeName" | "storeAddress" | "storePhone" | "ppnRate" | "labelWidth" | "labelHeight" | "brandColor">>) => void;
+  update: (data: Partial<Pick<SettingsState, "storeName" | "storeAddress" | "storePhone" | "ppnRate" | "labelWidth" | "labelHeight" | "brandColor">>) => Promise<void>;
   addBankAccount: (account: BankAccount) => Promise<void>;
   deleteBankAccount: (id: string) => Promise<void>;
 }
@@ -1368,7 +1393,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         labelWidth: s.label_width || 40,
         labelHeight: s.label_height || 30,
         bankAccounts: (s.bank_accounts || []).map((ba: any) => ({
-          id: ba.id, location: ba.location ?? "store",
+          id: ba.id, location: ba.location ?? "store", branchName: ba.branch_name || undefined,
           bankName: ba.bank_name, accountNumber: ba.account_number, accountHolder: ba.account_holder,
         })),
       });
@@ -1378,17 +1403,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       pasangBrand(s.brand_color);
     } catch { /* keep defaults */ }
   },
-  update: (data) => {
-    set(s => ({ ...s, ...data }));
-    // Langsung terasa, tanpa menunggu muat ulang.
-    if (data.brandColor !== undefined) pasangBrand(data.brandColor);
-    // Fire-and-forget to BE
-    settingsApi.update({
+  // Server dulu, baru layar. Versi lama mengubah state lalu mengirim tanpa
+  // menunggu dan menelan galatnya: layar bilang tersimpan, PPN baru sudah
+  // terpakai di kasir, padahal server menolak. Galat dilempar ke pemanggil.
+  update: async (data) => {
+    await settingsApi.update({
       store_name: data.storeName, store_address: data.storeAddress,
       store_phone: data.storePhone, ppn_rate: data.ppnRate,
       label_width: data.labelWidth, label_height: data.labelHeight,
       brand_color: data.brandColor,
-    }).catch(() => {});
+    });
+    set(s => ({ ...s, ...data }));
+    if (data.brandColor !== undefined) pasangBrand(data.brandColor);
   },
   addBankAccount: async (account) => {
     // Gagal = JANGAN tampilkan rekeningnya. Versi lama tetap menambahkannya ke

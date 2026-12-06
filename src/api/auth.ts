@@ -49,6 +49,15 @@ export const authApi = {
       device_fingerprint: getDeviceFingerprint(),
     }),
 
+  // Login Google (6 Des 2026), customer saja. client_id kosong = tombol
+  // disembunyikan.
+  googleConfig: () => api.get<{ client_id: string }>('/auth/google/config'),
+  loginGoogle: (credential: string) =>
+    api.post<LoginRes | DevicePendingRes>('/auth/google', {
+      credential,
+      device_fingerprint: getDeviceFingerprint(),
+    }),
+
   deviceStatus: (email: string) =>
     api.get<DeviceStatusRes>(
       `/auth/devices/status?email=${encodeURIComponent(email)}&fingerprint=${encodeURIComponent(getDeviceFingerprint())}`,
@@ -64,16 +73,6 @@ export const authApi = {
       `/auth/devices/reject?t=${encodeURIComponent(token)}`,
     ),
 
-  register: (data: {
-    email: string;
-    password: string;
-    fullname: string;
-    phone?: string;
-    role?: string;
-    nik?: string;
-    date_of_birth?: string;
-  }) => api.post<{ id: string }>('/auth/register', data),
-
   // Public customer register — force role='user' di BE. Auto-login setelah
   // register (BE return access_token). Bu Santi 21 Jul 2026.
   registerCustomer: (data: {
@@ -83,7 +82,10 @@ export const authApi = {
     password: string;
   }) => api.post<LoginRes>('/auth/register-customer', data),
 
-  getSession: () => api.get<{ id: string; fullname: string; role: string; email: string; is_active: boolean }>('/auth/session'),
+  getSession: () => api.get<{
+    id: string; fullname: string; role: string; email: string; is_active: boolean;
+    branch_id?: string; branch_slug?: string; branch_name?: string;
+  }>('/auth/session'),
 
   logout: () => api.post('/auth/logout').finally(() => setToken(null)),
 
@@ -102,6 +104,7 @@ export const userApi = {
     role?: string;
     nik?: string;
     date_of_birth?: string;
+    branch_id?: string;
   }) => api.post<UserRes>('/users/', data),
 
   update: (id: string, data: {
@@ -110,6 +113,7 @@ export const userApi = {
     role?: string;
     nik?: string;
     date_of_birth?: string;
+    branch_id?: string;
   }) => api.put<UserRes>(`/users/${id}`, data),
 
   toggleActive: (id: string) => api.patch<UserRes>(`/users/${id}/toggle-active`),

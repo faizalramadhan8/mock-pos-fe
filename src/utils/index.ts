@@ -114,7 +114,7 @@ export function normalizePhone(p: string): string {
   return clean;
 }
 
-function escapeHtml(str: string): string {
+export function escapeHtml(str: string): string {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
@@ -276,7 +276,7 @@ export function printReceipt(order: Order, opts?: { cashierName?: string }) {
   printViaIframe(html);
 }
 
-function printViaIframe(html: string) {
+export function printViaIframe(html: string) {
   const id = "bakeshop-print-frame";
   let iframe = document.getElementById(id) as HTMLIFrameElement | null;
   if (!iframe) {

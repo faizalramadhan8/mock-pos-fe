@@ -1,6 +1,6 @@
 // Push notification service worker handler
 self.addEventListener('push', function(event) {
-  let data = { title: 'BakeShop', body: 'New notification', url: '/' };
+  let data = { title: 'TBK Santi', body: 'Notifikasi baru', url: '/kasir/' };
 
   if (event.data) {
     try {
@@ -12,10 +12,12 @@ self.addEventListener('push', function(event) {
 
   const options = {
     body: data.body,
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    // Relatif terhadap lokasi SW (/kasir/). '/pwa-192x192.png' tidak ada,
+    // dan akar alamat cabang dialihkan ke toko online.
+    icon: 'main_logo.jpeg',
+    badge: 'main_logo.jpeg',
     vibrate: [100, 50, 100],
-    data: { url: data.url || '/' },
+    data: { url: data.url || '/kasir/' },
     actions: [
       { action: 'open', title: 'Open' },
       { action: 'close', title: 'Dismiss' },
@@ -32,7 +34,7 @@ self.addEventListener('notificationclick', function(event) {
 
   if (event.action === 'close') return;
 
-  const url = event.notification.data?.url || '/';
+  const url = event.notification.data?.url || '/kasir/';
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(clientList) {
       for (const client of clientList) {

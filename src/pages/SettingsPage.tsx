@@ -5,7 +5,7 @@ import { usePageFetch } from "@/hooks/usePageFetch";
 import {
   Sun, Moon, UserPlus, X, Plus, Trash2, Search, Building2,
   Palette, Store, Users, LogOut, Clock, ChevronDown, ChevronUp, Key, Power,
-  Smartphone, Check,
+  Smartphone, Check, MapPin,
 } from "lucide-react";
 import { genId, formatDate, formatTime, LABEL_PRESETS } from "@/utils";
 import { INDONESIAN_BANKS } from "@/constants";
@@ -13,8 +13,10 @@ import toast from "react-hot-toast";
 import { PALET as BRAND_PALET } from "@/lib/brandTheme";
 import { authApi, deviceApi, type DeviceRes } from "@/api/auth";
 import type { Role, BankAccount } from "@/types";
+import { BranchSettings } from "@/components/BranchSettings";
+import { branchApi } from "@/api/branches";
 
-type SettingsTab = "preferences" | "store" | "team" | "activity";
+type SettingsTab = "preferences" | "store" | "branches" | "team" | "activity";
 const DEFAULT_PASSWORD = "bakeshop123";
 
 export function SettingsPage() {
@@ -31,6 +33,7 @@ export function SettingsPage() {
   const users = useAuthStore(s => s.users);
   const addUser = useAuthStore(s => s.addUser);
   const updateUser = useAuthStore(s => s.updateUser);
+  const resetPasswordAction = useAuthStore(s => s.resetPassword);
   const deleteUser = useAuthStore(s => s.deleteUser);
   const toggleUserActive = useAuthStore(s => s.toggleUserActive);
   const logout = useAuthStore(s => s.logout);
@@ -126,8 +129,33 @@ export function SettingsPage() {
   // ─── Registration Modal ───
   const [showRegister, setShowRegister] = useState(false);
   const [regForm, setRegForm] = useState({
-    nik: "", name: "", email: "", phone: "", dateOfBirth: "", role: "cashier" as Role,
+    nik: "", name: "", email: "", phone: "", dateOfBirth: "", role: "cashier" as Role, branchId: "",
   });
+  const [registering, setRegistering] = useState(false);
+  // Cabang yang punya toko fisik = cabang yang punya kasir (satu cabang per
+  // karyawan, Tahap 2a). Admin hanya boleh menambah ke cabangnya sendiri;
+  // backend menolak yang lain, jadi pilihannya juga dibatasi di sini.
+  const [cabangKasir, setCabangKasir] = useState<{ id: string; area: string }[]>([]);
+  useEffect(() => {
+    branchApi.listPublic()
+      .then(res => {
+        let list = (res.body || []).filter(b => b.type !== "online").map(b => ({ id: b.id, area: b.area }));
+        if (user?.role !== "superadmin" && user?.branchId) list = list.filter(b => b.id === user.branchId);
+        setCabangKasir(list);
+      })
+      .catch(() => setCabangKasir([]));
+  }, [user?.role, user?.branchId]);
+  // Satu pilihan saja = langsung terpilih; tidak ada yang perlu diputuskan.
+  const cabangTerpilih = regForm.branchId || (cabangKasir.length === 1 ? cabangKasir[0].id : "");
+  // Admin toko online tidak terikat cabang: panel /shop/admin sekarang
+  // mengelola semua toko online (tab Online Rumah / Online Bekasi), belum
+  // per cabang. Role lain wajib satu cabang (aturan backend perluCabang).
+  const butuhCabang = regForm.role !== "ecom_admin";
+  // Admin cabang dan admin toko online hanya boleh dibuat superadmin
+  // (backend bolehMemberiRole menolak selain kasir/staf untuk admin).
+  const pilihanRole: Role[] = user?.role === "superadmin"
+    ? ["cashier", "staff", "admin", "ecom_admin"]
+    : ["cashier", "staff"];
   const [regFormErrors, setRegFormErrors] = useState<Record<string, boolean>>({});
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState("");
@@ -170,20 +198,39 @@ export function SettingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandedUserId]);
 
-  const handleSave = () => {
+  // PPN, ukuran label, dan warna berlaku untuk SEMUA cabang, jadi hanya
+  // superadmin yang melihat dan mengubahnya (backend menolak admin dengan
+  // 403). Admin cabang hanya mengubah nama/alamat/telepon tokonya.
+  const bolehUmum = user?.role === "superadmin";
+  const [menyimpan, setMenyimpan] = useState(false);
+  // Menunggu jawaban server. Dulu toast "tersimpan" muncul seketika walau
+  // server menolak, dan PPN/warna baru sudah terpakai di tablet itu
+  // (temuan peninjau 5 Des 2026).
+  const handleSave = async () => {
     const rate = Math.max(0, Math.min(100, parseFloat(ppnRate) || 0));
     const lw = Math.max(30, Math.min(100, labelWidth || 60));
     const lh = Math.max(20, Math.min(80, labelHeight || 40));
-    settings.update({ storeName, storeAddress, storePhone, ppnRate: rate, labelWidth: lw, labelHeight: lh, brandColor });
+    setMenyimpan(true);
+    try {
+      await settings.update(bolehUmum
+        ? { storeName, storeAddress, storePhone, ppnRate: rate, labelWidth: lw, labelHeight: lh, brandColor }
+        : { storeName, storeAddress, storePhone });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Gagal menyimpan pengaturan");
+      return;
+    } finally {
+      setMenyimpan(false);
+    }
     setLabelWidth(lw);
     setLabelHeight(lh);
     setPpnRate(String(rate));
     toast.success(t.settingsSaved as string);
   };
 
-  const handleRegister = () => {
+  const handleRegister = async () => {
     const errs: Record<string, boolean> = {};
     if (!regForm.name.trim()) errs.name = true;
+    if (butuhCabang && !cabangTerpilih) errs.branch = true;
     if (!regForm.email.trim()) errs.email = true;
     else if (!regForm.email.includes("@")) errs.invalidEmail = true;
     if (Object.keys(errs).length) { setRegFormErrors(errs); return; }
@@ -197,24 +244,40 @@ export function SettingsPage() {
       ? (nameParts[0][0] + nameParts[nameParts.length - 1][0]).toUpperCase()
       : regForm.name.trim().slice(0, 2).toUpperCase();
 
-    addUser({
-      id: genId(),
-      name: regForm.name.trim(),
-      email: regForm.email.trim(),
-      password: DEFAULT_PASSWORD,
-      role: regForm.role,
-      initials,
-      nik: regForm.nik.trim() || undefined,
-      phone: regForm.phone.trim() || undefined,
-      dateOfBirth: regForm.dateOfBirth || undefined,
-    });
+    // Ditunggu dulu. Modal baru ditutup setelah server mengonfirmasi; kalau
+    // ditolak, galatnya sudah ditampilkan store dan isian tetap di layar.
+    setRegistering(true);
+    try {
+      await addUser({
+        id: genId(),
+        name: regForm.name.trim(),
+        email: regForm.email.trim(),
+        password: DEFAULT_PASSWORD,
+        role: regForm.role,
+        initials,
+        nik: regForm.nik.trim() || undefined,
+        phone: regForm.phone.trim() || undefined,
+        dateOfBirth: regForm.dateOfBirth || undefined,
+        branchId: butuhCabang ? cabangTerpilih : undefined,
+      });
+    } catch {
+      return;
+    } finally {
+      setRegistering(false);
+    }
     toast.success(t.userRegistered as string);
-    setRegForm({ nik: "", name: "", email: "", phone: "", dateOfBirth: "", role: "cashier" });
+    setRegForm({ nik: "", name: "", email: "", phone: "", dateOfBirth: "", role: "cashier", branchId: "" });
     setRegFormErrors({});
     setShowRegister(false);
   };
 
-  const staffUsers = users.filter(u => u.role === "cashier" || u.role === "staff");
+  // Superadmin juga melihat admin cabang + admin toko online, yang hanya bisa
+  // dia buat sendiri. Tanpa ini akun yang baru dibuat langsung hilang dari
+  // daftar dan terlihat tidak tersimpan.
+  const peranTerlihat: Role[] = user?.role === "superadmin"
+    ? ["cashier", "staff", "admin", "ecom_admin", "ecom_superadmin"]
+    : ["cashier", "staff"];
+  const staffUsers = users.filter(u => peranTerlihat.includes(u.role));
   const inp = `w-full px-4 py-3 text-sm rounded-2xl border ${th.inp}`;
 
   // ─── Available tabs based on role ───
@@ -222,6 +285,10 @@ export function SettingsPage() {
     { id: "preferences", label: t.preferences as string, icon: <Palette size={15} /> },
     ...(isAdmin ? [
       { id: "store" as SettingsTab, label: t.storeSettings as string, icon: <Store size={15} /> },
+      // Cabang: superadmin saja. Isinya tampil di halaman depan publik.
+      ...(user?.role === "superadmin"
+        ? [{ id: "branches" as SettingsTab, label: "Cabang", icon: <MapPin size={15} /> }]
+        : []),
       { id: "team" as SettingsTab, label: t.team as string, icon: <Users size={15} /> },
       { id: "activity" as SettingsTab, label: t.activity as string, icon: <Clock size={15} /> },
     ] : []),
@@ -255,6 +322,8 @@ export function SettingsPage() {
           })}
         </div>
       )}
+
+      {currentTab === "branches" && <BranchSettings />}
 
       {/* ═══════════════════════════════════════════════ */}
       {/* TAB: Preferences                               */}
@@ -414,6 +483,7 @@ export function SettingsPage() {
               Yang berubah hanya warna identitas. Merah peringatan (stok
               habis, galat isian, tombol hapus) dan biru zona keranjang
               SENGAJA tetap — warnanya membawa arti, bukan hiasan. */}
+          {bolehUmum && (
           <div className={`rounded-[22px] border p-5 ${th.card} ${th.bdr}`}>
             <label className={`text-xs font-semibold mb-2 block ${th.txm}`}>
               {lang === "id" ? "Warna Aplikasi" : "App Color"}
@@ -442,6 +512,7 @@ export function SettingsPage() {
                 : "Applies to all devices after saving. Stock warnings and delete buttons stay red."}
             </p>
           </div>
+          )}
 
           <div className={`rounded-[22px] border p-5 ${th.card} ${th.bdr}`}>
             <div className="flex flex-col gap-3">
@@ -464,6 +535,7 @@ export function SettingsPage() {
           </div>
 
           {/* ── Tax ── */}
+          {bolehUmum && (
           <div className={`rounded-[22px] border p-5 ${th.card} ${th.bdr}`}>
             <p className={`text-sm font-extrabold mb-1 ${th.tx}`}>{t.taxSettings}</p>
             <p className={`text-xs mb-3 ${th.txf}`}>{t.taxDesc}</p>
@@ -474,8 +546,10 @@ export function SettingsPage() {
               <span className={`absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold ${th.txm}`}>%</span>
             </div>
           </div>
+          )}
 
           {/* ── Label Size ── */}
+          {bolehUmum && (
           <div className={`rounded-[22px] border p-5 ${th.card} ${th.bdr}`}>
             <p className={`text-sm font-extrabold mb-1 ${th.tx}`}>Label Size (mm)</p>
             <p className={`text-xs mb-3 ${th.txf}`}>{lang === "id" ? "Pilih ukuran label cetak" : "Select print label size"}</p>
@@ -507,11 +581,12 @@ export function SettingsPage() {
               </div>
             </div>
           </div>
+          )}
 
           {/* Save — clearly scoped to store info + tax */}
-          <button onClick={handleSave}
-            className="w-full py-3 rounded-2xl text-sm font-bold text-white bg-gradient-to-r from-cherry-400 to-cherry-500">
-            {t.save}
+          <button onClick={handleSave} disabled={menyimpan}
+            className="w-full py-3 rounded-2xl text-sm font-bold text-white bg-gradient-to-r from-cherry-400 to-cherry-500 disabled:opacity-60">
+            {menyimpan ? "Menyimpan…" : t.save}
           </button>
 
           {/* ── Divider ── */}
@@ -556,7 +631,7 @@ export function SettingsPage() {
                                 ? "bg-cherry-100 text-[#BE123C]"
                                 : `${th.elev} ${th.txm}`
                             }`}>
-                              {acc.location === "home" ? "Online Rumah" : "Toko Bekasi"}
+                              {acc.location === "home" ? "Online Rumah" : (acc.branchName || "Toko Bekasi")}
                             </span>
                           </div>
                           <p className={`text-sm font-mono mt-0.5 ${th.tx}`}>{acc.accountNumber}</p>
@@ -635,6 +710,9 @@ export function SettingsPage() {
                           ? (th.dark ? "bg-cherry-500/15 text-cherry-500" : "bg-cherry-100 text-cherry-500")
                           : (th.dark ? "bg-cherry-500/15 text-cherry-500" : "bg-cherry-100 text-cherry-500")
                       }`}>{(t.roles as Record<string, string>)[u.role]}</span>
+                      {u.branchName && (
+                        <span className={`text-xs font-bold px-2 py-0.5 rounded-md shrink-0 border ${th.bdr} ${th.txm}`}>{u.branchName}</span>
+                      )}
                       {expanded ? <ChevronUp size={14} className={th.txm} /> : <ChevronDown size={14} className={th.txm} />}
                     </button>
 
@@ -648,6 +726,32 @@ export function SettingsPage() {
                           <div><p className={`text-xs font-semibold ${th.txf}`}>{t.email}</p><p className={`text-sm font-medium ${th.tx}`}>{u.email}</p></div>
                         </div>
 
+                        {/* Cabang — pindah cabang cukup diganti di sini (satu cabang
+                            per karyawan). Hanya superadmin; admin tidak bisa
+                            memindahkan karyawan keluar dari cabangnya. */}
+                        <div className={`rounded-xl border p-3 ${th.card2} ${th.bdr}`}>
+                          <p className={`text-xs font-bold mb-2 ${th.tx}`}>Cabang</p>
+                          {u.role === "ecom_admin" || u.role === "ecom_superadmin" ? (
+                            <p className={`text-sm font-medium ${th.txm}`}>Tidak terikat cabang (semua toko online)</p>
+                          ) : user?.role === "superadmin" && cabangKasir.length > 1 ? (
+                            <div className="flex flex-wrap gap-2">
+                              {cabangKasir.map(b => (
+                                <button key={b.id} disabled={u.branchId === b.id}
+                                  onClick={async () => {
+                                    try { await updateUser(u.id, { branchId: b.id }); } catch { return; }
+                                    auditLog("user_branch_changed", user!.id, user!.name, `${u.name} → ${b.area}`);
+                                    toast.success(`${u.name} pindah ke ${b.area}`);
+                                  }}
+                                  className={`min-h-[40px] px-3 rounded-xl text-sm font-bold ${
+                                    u.branchId === b.id ? "text-white bg-gradient-to-r from-cherry-400 to-cherry-500" : `border ${th.bdr} ${th.txm}`
+                                  }`}>{b.area}</button>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className={`text-sm font-medium ${th.tx}`}>{u.branchName || "—"}</p>
+                          )}
+                        </div>
+
                         {/* Reset Password */}
                         <div className={`rounded-xl border p-3 ${th.card2} ${th.bdr}`}>
                           <div className="flex items-center gap-2 mb-2">
@@ -658,9 +762,14 @@ export function SettingsPage() {
                             <input value={newPasswordInput} onChange={e => setNewPasswordInput(e.target.value)}
                               placeholder={t.newPassword as string} type="text"
                               className={`flex-1 px-3 py-2 text-sm rounded-xl border ${th.inp}`} />
-                            <button onClick={() => {
+                            <button onClick={async () => {
                               if (!newPasswordInput.trim()) return;
-                              updateUser(u.id, { password: newPasswordInput.trim() });
+                              // resetPassword, BUKAN updateUser: updateUser tidak pernah
+                              // mengirim password, jadi tombol ini dulu menampilkan
+                              // "Password diperbarui" tanpa mengubah apa pun (2 Des 2026).
+                              try {
+                                await resetPasswordAction(u.id, newPasswordInput.trim());
+                              } catch { return; }
                               auditLog("password_reset", user!.id, user!.name, u.name);
                               setNewPasswordInput("");
                               toast.success(t.passwordUpdated as string);
@@ -707,7 +816,7 @@ export function SettingsPage() {
                                     </div>
                                     {d.user_agent && <p className={`text-xs truncate ${th.txf}`}>{d.user_agent}</p>}
                                   </div>
-                                  {d.status === "pending" && (
+                                  {d.status === "pending" && user?.role === "superadmin" && (
                                     <button onClick={async () => {
                                       try {
                                         await deviceApi.emergencyApprove(u.id, d.id);
@@ -852,11 +961,18 @@ export function SettingsPage() {
                   menentukan rekeningnya tampil di mana — salah pilih berarti
                   customer online tidak melihat rekening apa pun, atau justru
                   transfer ke rekening Bekasi. */}
+              {/* Hanya superadmin: rekening Online Rumah (Cilangkap) tidak punya
+                  POS sendiri, jadi diurus dari sini. Admin selalu menambah
+                  rekening cabangnya sendiri (dipaksa backend juga). */}
+              {/* Disembunyikan sejak toko online rumah digabung ke Bekasi
+                  (6 Des 2026, migration 000092): rekening selalu milik cabang
+                  aktif. Rekening Bekasi dipakai juga oleh toko online Bekasi. */}
+              {false && user?.role === "superadmin" && (
               <div>
                 <p className={`text-xs font-semibold mb-1.5 ${th.txm}`}>Untuk</p>
                 <div className="flex gap-2" role="group" aria-label="Tempat pemilik rekening">
                   {([
-                    ["store", "Toko Bekasi"],
+                    ["store", user?.branchName || "Cabang ini"],
                     ["home", "Online Rumah"],
                   ] as const).map(([k, label]) => (
                     <button key={k} type="button"
@@ -872,9 +988,10 @@ export function SettingsPage() {
                 <p className={`text-xs mt-1.5 leading-relaxed ${th.txf}`}>
                   {bankForm.location === "home"
                     ? "Ditampilkan ke customer toko online rumah saat transfer."
-                    : "Dipakai untuk invoice pending dari kasir Bekasi."}
+                    : "Dipakai untuk invoice pending dari kasir cabang ini."}
                 </p>
               </div>
+              )}
 
               {/* Searchable bank dropdown */}
               <div>
@@ -983,7 +1100,7 @@ export function SettingsPage() {
               <div>
                 <p className={`text-xs font-semibold mb-1.5 ${th.txm}`}>{t.selectRole}</p>
                 <div className="grid grid-cols-2 gap-2">
-                  {(["cashier", "staff"] as Role[]).map(r => (
+                  {pilihanRole.map(r => (
                     <button key={r} onClick={() => setRegForm(f => ({ ...f, role: r }))}
                       className={`py-3 rounded-2xl text-sm font-bold ${
                         regForm.role === r
@@ -994,6 +1111,33 @@ export function SettingsPage() {
                 </div>
               </div>
 
+              {/* Cabang — satu cabang per karyawan. Kalau cuma ada satu
+                  cabang bertoko fisik, cukup ditampilkan: tidak ada yang
+                  perlu dipilih. */}
+              <div>
+                <p className={`text-xs font-semibold mb-1.5 ${th.txm}`}>Cabang</p>
+                {!butuhCabang ? (
+                  <p className={`px-4 py-3 rounded-2xl border text-sm ${th.bdr} ${th.txm}`}>
+                    Tidak terikat cabang. Mengelola semua toko online di panel toko online
+                    (pesanan, produk, pengaturan), dan tidak bisa membuka kasir.
+                  </p>
+                ) : cabangKasir.length <= 1 ? (
+                  <p className={`px-4 py-3 rounded-2xl border text-sm font-bold ${th.bdr} ${th.tx}`}>
+                    {cabangKasir[0]?.area || "Memuat cabang…"}
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {cabangKasir.map(b => (
+                      <button key={b.id} onClick={() => { setRegForm(f => ({ ...f, branchId: b.id })); setRegFormErrors(p => ({ ...p, branch: false })); }}
+                        className={`py-3 rounded-2xl text-sm font-bold ${
+                          cabangTerpilih === b.id ? "text-white bg-gradient-to-r from-cherry-400 to-cherry-500" : `border ${th.bdr} ${th.txm}`
+                        }`}>{b.area}</button>
+                    ))}
+                  </div>
+                )}
+                {regFormErrors.branch && <p className="text-[#BE123C] text-xs mt-1 font-medium">Pilih cabang</p>}
+              </div>
+
               {/* Default password hint */}
               <div className={`rounded-xl p-3 ${th.dark ? "bg-cherry-500/10" : "bg-cherry-100"}`}>
                 <p className={`text-xs font-semibold ${th.dark ? "text-cherry-500" : "text-cherry-500"}`}>
@@ -1002,10 +1146,10 @@ export function SettingsPage() {
               </div>
 
               <button onClick={handleRegister}
-                disabled={!regForm.name.trim() || !regForm.email.trim()}
+                disabled={registering || !regForm.name.trim() || !regForm.email.trim() || (butuhCabang && !cabangTerpilih)}
                 className={`w-full py-3.5 rounded-2xl text-sm font-bold text-white bg-gradient-to-r from-cherry-400 to-cherry-500 mt-1 ${
-                  !regForm.name.trim() || !regForm.email.trim() ? "opacity-40" : ""
-                }`}>{t.registerStaff}</button>
+                  registering || !regForm.name.trim() || !regForm.email.trim() || (butuhCabang && !cabangTerpilih) ? "opacity-40" : ""
+                }`}>{registering ? "Menyimpan…" : t.registerStaff}</button>
             </div>
           </div>
         </div>

@@ -1,15 +1,18 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useAuthStore, useLangStore, hydrateStores } from "@/stores";
-import { getToken } from "@/api/client";
+import { getToken, api } from "@/api/client";
 import { BakeryLogo } from "@/components/icons";
+import { PemilihCabang } from "@/components/PemilihCabang";
+import { arahkanSesuaiRole, cabangDariHost, urlKasir, urlUtama } from "@/lib/alamat";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ROLE_PERMISSIONS } from "@/constants";
 import { useThemeClasses } from "@/hooks/useThemeClasses";
 import type { PageId } from "@/types";
 import { Toaster } from "react-hot-toast";
 import { NotificationBell } from "@/components/NotificationBell";
+import { TombolPesananOnline } from "@/components/TombolPesananOnline";
 import {
-  Home, ShoppingBag, Package, FileText, Settings, BarChart3, Wallet, Lock,
+  Home, ShoppingBag, Package, FileText, Settings, BarChart3, Wallet, Lock, Globe,
 } from "lucide-react";
 
 // Code-split pages
@@ -22,6 +25,7 @@ const ReportsPage = lazy(() => import("@/pages/ReportsPage").then(m => ({ defaul
 const ExpensesPage = lazy(() => import("@/pages/ExpensesPage").then(m => ({ default: m.ExpensesPage })));
 const FinancePage = lazy(() => import("@/pages/FinancePage").then(m => ({ default: m.FinancePage })));
 const SettingsPage = lazy(() => import("@/pages/SettingsPage").then(m => ({ default: m.SettingsPage })));
+const OnlineOrdersPage = lazy(() => import("@/pages/OnlineOrdersPage").then(m => ({ default: m.OnlineOrdersPage })));
 const DeviceApprovalPage = lazy(() => import("@/pages/DeviceApprovalPage").then(m => ({ default: m.DeviceApprovalPage })));
 
 const NAV_ICONS: Record<PageId, React.ReactNode> = {
@@ -35,7 +39,23 @@ const NAV_ICONS: Record<PageId, React.ReactNode> = {
   // only). Entry tetap ada supaya Record<PageId, ...> exhaustive.
   finance: <Lock size={26} />,
   settings: <Settings size={26} />,
+  // Pesanan Online — header icon, bukan bottom nav.
+  online: <Globe size={26} />,
 };
+
+// Tautan dari notifikasi push: /kasir/?buka=online&pesanan=<id>. Dibaca
+// sekali saat aplikasi dibuka, lalu dibuang dari alamat supaya muat ulang
+// tidak membuka pesanan yang sama lagi.
+function bacaTautanBuka(): { halaman: PageId | null; pesanan: string | null } {
+  if (typeof window === "undefined") return { halaman: null, pesanan: null };
+  const q = new URLSearchParams(window.location.search);
+  if (q.get("buka") !== "online") return { halaman: null, pesanan: null };
+  const pesanan = q.get("pesanan");
+  q.delete("buka"); q.delete("pesanan");
+  const sisa = q.toString();
+  window.history.replaceState(null, "", window.location.pathname + (sisa ? `?${sisa}` : "") + window.location.hash);
+  return { halaman: "online", pesanan };
+}
 
 function PageLoader() {
   const th = useThemeClasses();
@@ -50,13 +70,23 @@ export default function App() {
   const th = useThemeClasses();
   const { t, lang } = useLangStore();
   const { user, defaultPage } = useAuthStore();
-  const [page, setPage] = useState<PageId>("pos");
+  const [tautan] = useState(bacaTautanBuka);
+  const [page, setPage] = useState<PageId>(tautan.halaman ?? "pos");
+  const [bukaPesanan, setBukaPesanan] = useState<string | null>(tautan.pesanan);
+  const selesaiBuka = useCallback(() => setBukaPesanan(null), []);
   const [initializing, setInitializing] = useState(true);
+  // Alamat cabang yang tidak punya kasir (tidak dikenal, atau cabang online
+  // saja). Diisi setelah data cabang dimuat.
+  const [cabangTanpaKasir, setCabangTanpaKasir] = useState<string | null>(null);
 
   // Standalone routes for device approval links (sent via WhatsApp to owners).
   // Short-circuit before the normal auth/session flow — no login required,
   // the token in the URL is the authn.
-  const path = typeof window !== "undefined" ? window.location.pathname : "/";
+  // POS berjalan di bawah /kasir sejak 2 Des 2026, jadi awalannya dibuang
+  // dulu: tautan persetujuan sekarang /kasir/approve.
+  const path = typeof window !== "undefined"
+    ? window.location.pathname.replace(/^\/kasir(?=\/|$)/, "") || "/"
+    : "/";
   if (path === "/approve" || path === "/reject") {
     return (
       <ErrorBoundary>
@@ -69,21 +99,29 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
+      // Alamat cabang tanpa kasir (mis. cilangkap.tbksanti.id/kasir, cabang
+      // online saja) tidak boleh menampilkan POS. Sampai Tahap 2 semua
+      // alamat cabang membaca data yang sama, jadi tanpa penjagaan ini
+      // cabang mana pun akan menampilkan kasir Bekasi.
+      const cabang = cabangDariHost();
+      if (cabang) {
+        try {
+          const res = await api.get<{ slug: string; type: string }[]>("/branches/public");
+          const b = (res.body || []).find(x => x.slug === cabang);
+          if (!b || b.type === "online") {
+            setCabangTanpaKasir(cabang);
+            setInitializing(false);
+            return;
+          }
+        } catch { /* gagal memuat: jangan kunci kasir hanya karena itu */ }
+      }
       if (getToken()) {
         const valid = await useAuthStore.getState().checkSession();
         if (valid) {
-          // Role-based redirect (Bu Santi 21 Jul 2026) — unified auth: user
-          // yang buka POS URL tapi role='user' auto-redirect ke storefront.
-          // ecom_admin/superadmin ke admin panel ecom.
-          const role = useAuthStore.getState().user?.role || "";
-          if (role === "user") {
-            window.location.href = "/shop/";
-            return;
-          }
-          if (role === "ecom_admin" || role === "ecom_superadmin") {
-            window.location.href = "/shop/admin";
-            return;
-          }
+          // Role-based redirect: customer ke toko online, admin toko online
+          // ke panelnya, karyawan di domain utama ke POS cabangnya.
+          const u = useAuthStore.getState().user;
+          if (arahkanSesuaiRole(u?.role || "", u?.branchSlug)) return;
           await hydrateStores();
         }
       }
@@ -103,6 +141,7 @@ export default function App() {
   // 8 Sep 2026 per Bu Santi: "selain saya tidak ada yang bisa lihat, termasuk
   // Pak Komar". Icon-nya sekalian hidden supaya admin tidak penasaran.
   const canSeeFinance = perms.includes("finance");
+  const canSeeOnline = perms.includes("online");
   const currentPage = user ? (perms.includes(page) ? page : defaultPage()) : null;
 
   // Dynamic page title
@@ -133,9 +172,42 @@ export default function App() {
       case "expenses": return <ExpensesPage />;
       case "finance": return <FinancePage />;
       case "settings": return <SettingsPage />;
+      case "online": return <OnlineOrdersPage bukaId={bukaPesanan} onBukaSelesai={selesaiBuka} />;
       default: return <DashboardPage />;
     }
   };
+
+  // Karyawan di alamat cabang yang bukan cabangnya (satu cabang per
+  // karyawan). Superadmin boleh di cabang mana pun. Sampai Tahap 2b ini
+  // penjagaan tampilan; datanya sendiri masih per `location`.
+  const cabangHost = cabangDariHost();
+  if (user && cabangHost && user.role !== "superadmin" && user.branchSlug && user.branchSlug !== cabangHost) return (
+    <div className={`min-h-dvh flex items-center justify-center p-6 ${th.bg}`}>
+      <div className={`max-w-sm w-full rounded-3xl border p-6 text-center ${th.card} ${th.bdr}`}>
+        <p className={`text-lg font-black ${th.tx}`}>Akun ini untuk cabang {user.branchName || user.branchSlug}</p>
+        <p className={`text-sm mt-2 ${th.txm}`}>
+          Kamu sedang membuka kasir cabang “{cabangHost}”. Setiap karyawan hanya bekerja di satu cabang.
+        </p>
+        <a href={urlKasir(user.branchSlug)} className="mt-5 inline-flex min-h-[48px] px-5 items-center justify-center rounded-2xl text-white font-bold bg-gradient-to-r from-cherry-400 to-cherry-500">
+          Buka kasir {user.branchName || user.branchSlug}
+        </a>
+      </div>
+    </div>
+  );
+
+  if (cabangTanpaKasir) return (
+    <div className={`min-h-dvh flex items-center justify-center p-6 ${th.bg}`}>
+      <div className={`max-w-sm w-full rounded-3xl border p-6 text-center ${th.card} ${th.bdr}`}>
+        <p className={`text-lg font-black ${th.tx}`}>Tidak ada kasir di alamat ini</p>
+        <p className={`text-sm mt-2 ${th.txm}`}>
+          Cabang “{cabangTanpaKasir}” tidak punya kasir, atau alamatnya salah ketik.
+        </p>
+        <a href={urlKasir()} className="mt-5 inline-flex min-h-[48px] px-5 items-center justify-center rounded-2xl text-white font-bold bg-gradient-to-r from-cherry-400 to-cherry-500">
+          Buka kasir Bekasi
+        </a>
+      </div>
+    </div>
+  );
 
   if (initializing) return (
     <div className={`min-h-screen flex items-center justify-center ${th.bg}`}>
@@ -167,10 +239,22 @@ export default function App() {
               <p className={`font-display text-lg font-black leading-tight tracking-tight truncate ${th.tx}`} style={{ fontVariationSettings: '"wght" 800' }}>
                 {t[currentPage as keyof typeof t] as string || t.appName}
               </p>
-              <p className={`text-sm truncate ${th.txm}`}>{user.name} · {(t.roles as Record<string, string>)[user.role]}</p>
+              {/* Cabang SELALU terlihat: nama + peran yang dipotong, cabangnya
+                  tidak. Dulu satu baris truncate, jadi di HP 360px cabang dan
+                  pemilih cabang superadmin hilang ke luar layar, dan superadmin
+                  tidak tahu sedang mengubah data cabang mana. */}
+              <div className={`flex items-center min-w-0 text-sm ${th.txm}`}>
+                <span className="truncate">
+                  {user.name}<span className="hidden sm:inline"> · {(t.roles as Record<string, string>)[user.role]}</span>
+                </span>
+                <span className="shrink-0 whitespace-nowrap"><PemilihCabang /></span>
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
+            {canSeeOnline && (
+              <TombolPesananOnline aktif={currentPage === "online"} onClick={() => setPage("online")} segarkan={currentPage} />
+            )}
             <NotificationBell />
             {/* Keuangan (Arus Kas + Laba Rugi) — superadmin only, 8 Sep 2026.
                 Icon Wallet + gembok kecil sebagai signal "rahasia". Hidden
@@ -197,7 +281,7 @@ export default function App() {
                 Quick-jump ke panel ecom tanpa harus login ulang (JWT shared). */}
             {user.role === "superadmin" && (
               <button
-                onClick={() => { window.location.href = "/shop/admin"; }}
+                onClick={() => { window.location.href = urlUtama("/shop/admin"); }}
                 aria-label="Ecom Admin"
                 title="Buka Ecom Admin Panel"
                 className={`min-w-[44px] min-h-[44px] rounded-2xl flex items-center justify-center transition-all ${th.txm} hover:${th.acc}`}>

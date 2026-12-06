@@ -24,8 +24,8 @@ export function PushPermission() {
           </p>
           <p className={`text-xs mt-0.5 ${th.txm}`}>
             {lang === "id"
-              ? "Dapat notifikasi stok rendah & kadaluarsa walau app tertutup"
-              : "Get low stock & expiry alerts even when app is closed"}
+              ? "Dapat notifikasi pesanan online, stok rendah & kadaluarsa walau app tertutup"
+              : "Get online order, low stock & expiry alerts even when app is closed"}
           </p>
           <button
             onClick={subscribe}

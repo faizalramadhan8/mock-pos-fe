@@ -8,7 +8,10 @@ ENV VITE_API_URL=
 RUN npm run build
 
 FROM nginx:alpine
-COPY --from=builder /app/dist /usr/share/nginx/html
+# POS di bawah /kasir/ (vite base). Disalin ke subfolder supaya jalurnya
+# sama dengan URL-nya.
+COPY --from=builder /app/dist /usr/share/nginx/html/kasir
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx-shared.conf /etc/nginx/snippets/tbk-shared.conf
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

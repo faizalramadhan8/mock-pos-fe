@@ -43,10 +43,12 @@ describe("useAuthStore", () => {
       expect(useAuthStore.getState().hasPerm("settings")).toBe(true);
     });
 
-    it("staff cannot access pos", () => {
+    // Staff: POS + Stok + Pesanan + Pengaturan, TANPA Beranda (Bu Santi
+    // tidak mau staf melihat omzet harian). Lihat ROLE_PERMISSIONS.
+    it("staff can access pos but not dashboard", () => {
       useAuthStore.getState().loginDirect(mockStaff);
-      expect(useAuthStore.getState().hasPerm("pos")).toBe(false);
-      expect(useAuthStore.getState().hasPerm("dashboard")).toBe(true);
+      expect(useAuthStore.getState().hasPerm("pos")).toBe(true);
+      expect(useAuthStore.getState().hasPerm("dashboard")).toBe(false);
       expect(useAuthStore.getState().hasPerm("inventory")).toBe(true);
     });
 
@@ -63,7 +65,7 @@ describe("useAuthStore", () => {
 
     it("returns first available page for role", () => {
       useAuthStore.getState().loginDirect(mockStaff);
-      expect(useAuthStore.getState().defaultPage()).toBe("dashboard");
+      expect(useAuthStore.getState().defaultPage()).toBe("pos");
     });
 
     it("returns dashboard when no user", () => {

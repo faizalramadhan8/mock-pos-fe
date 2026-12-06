@@ -5,7 +5,7 @@ export const translations = {
     signIn: "Sign In", email: "Email address", password: "Password",
     invalidCred: "Wrong email or password", quickAccess: "Quick demo login",
     // Nav
-    dashboard: "Home", pos: "Cashier", inventory: "Stock", orders: "Orders", reports: "Reports", expenses: "Expenses", finance: "Finance", settings: "Settings",
+    dashboard: "Home", pos: "Cashier", inventory: "Stock", orders: "Orders", reports: "Reports", expenses: "Expenses", finance: "Finance", settings: "Settings", online: "Online Orders",
     // General
     search: "Search ingredients...", all: "All", individual: "Pcs", box: "Box",
     save: "Save", cancel: "Cancel", confirm: "Confirm", close: "Close", clear: "Clear",
@@ -46,7 +46,7 @@ export const translations = {
     taxSettings: "Tax (PPN)", ppnRate: "PPN Rate (%)", ppn: "PPN",
     signOut: "Sign out",
     // Roles
-    roles: { superadmin: "Super Admin", admin: "Owner", cashier: "Cashier", staff: "Staff", user: "User" },
+    roles: { superadmin: "Super Admin", admin: "Branch Admin", cashier: "Cashier", staff: "Staff", user: "User", ecom_admin: "Online Store Admin", ecom_superadmin: "Online Store Admin" },
     // Categories
     cats: { c1: "Flour & Starch", c2: "Sugar", c3: "Dairy & Eggs", c4: "Chocolate", c5: "Leavening", c6: "Nuts & Fruits", c7: "Fats & Oils", c8: "Flavors" },
     // Toast / feedback
@@ -189,7 +189,7 @@ export const translations = {
     appName: "Toko Bahan Kue Santi",
     signIn: "Masuk", email: "Alamat email", password: "Kata sandi",
     invalidCred: "Email atau sandi salah", quickAccess: "Login cepat (demo)",
-    dashboard: "Beranda", pos: "Kasir", inventory: "Stok", orders: "Pesanan", reports: "Laporan", expenses: "Pengeluaran", finance: "Keuangan", settings: "Pengaturan",
+    dashboard: "Beranda", pos: "Kasir", inventory: "Stok", orders: "Pesanan", reports: "Laporan", expenses: "Pengeluaran", finance: "Keuangan", settings: "Pengaturan", online: "Pesanan Online",
     search: "Cari bahan...", all: "Semua", individual: "Satuan", box: "Dus",
     save: "Simpan", cancel: "Batal", confirm: "Konfirmasi", close: "Tutup", clear: "Hapus",
     cart: "Keranjang", emptyCart: "Belum ada isi", emptyCartHint: "Pilih bahan untuk ditambahkan",
@@ -221,7 +221,7 @@ export const translations = {
     storeInfo: "Detail toko", storeName: "Nama toko", storeAddress: "Alamat", storePhone: "Telepon",
     taxSettings: "Pajak (PPN)", ppnRate: "Tarif PPN (%)", ppn: "PPN",
     signOut: "Keluar",
-    roles: { superadmin: "Super Admin", admin: "Pemilik", cashier: "Kasir", staff: "Staf", user: "Pengguna" },
+    roles: { superadmin: "Super Admin", admin: "Admin Cabang", cashier: "Kasir", staff: "Staf", user: "Pengguna", ecom_admin: "Admin Toko Online", ecom_superadmin: "Admin Toko Online" },
     cats: { c1: "Tepung & Pati", c2: "Gula", c3: "Susu & Telur", c4: "Cokelat", c5: "Pengembang", c6: "Kacang & Buah", c7: "Lemak & Minyak", c8: "Perasa" },
     // Toast / feedback
     noResults: "Produk tidak ditemukan",

@@ -149,8 +149,6 @@ export const productApi = {
     stock: number;
   }>) => api.put<ProductRes>(`/products/${id}`, data),
 
-  adjustStock: (id: string, delta: number) =>
-    api.patch<ProductRes>(`/products/${id}/stock`, { delta }),
 
   toggleActive: (id: string) => api.patch<ProductRes>(`/products/${id}/toggle-active`),
 

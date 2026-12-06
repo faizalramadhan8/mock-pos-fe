@@ -38,7 +38,14 @@ export function usePushNotification() {
     setLoading(true);
     try {
       // Register push service worker
-      const reg = await navigator.serviceWorker.register("/sw-push.js");
+      // Di bawah /kasir/ sejak 2 Des 2026 (BASE_URL). Di jalur lama ("/sw-push.js")
+      // berkasnya tidak ada lagi, dan di domain utama "/" adalah milik landing.
+      // Pakai SW workbox yang sudah terpasang (penangan push di-import ke
+      // dalamnya, lihat vite.config.ts). Mendaftarkan sw-push.js sendiri di
+      // scope yang sama akan MENGGANTIKAN SW workbox. Hanya di dev (tanpa
+      // SW workbox) sw-push.js didaftarkan langsung.
+      const reg = (await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL))
+        ?? (await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw-push.js`, { scope: import.meta.env.BASE_URL }));
       await navigator.serviceWorker.ready;
 
       // Request permission
