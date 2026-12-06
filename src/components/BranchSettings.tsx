@@ -442,7 +442,7 @@ function BukaCabang({ onCreated }: { onCreated: (b: BranchRes) => void }) {
           ))}
         </div>
         <p className={`text-xs mt-1 ${th.txm}`}>
-          Toko online untuk cabang baru belum bisa dibuka: toko online masih hanya mengenal Bekasi dan Cilangkap.
+          Toko online untuk cabang baru belum bisa dibuka: saat ini toko online hanya untuk cabang Bekasi. Cabang baru tetap bisa dibuka sebagai toko dengan kasir, lalu toko online-nya menyusul.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
