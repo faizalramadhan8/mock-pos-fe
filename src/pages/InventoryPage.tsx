@@ -701,10 +701,23 @@ export function InventoryPage() {
             let totalModal = 0;
             let totalJual = 0;
             let totalItems = 0;
+            // Produk berharga jual Rp 0 (stok gudang/rumah yang sengaja
+            // "jangan dijual") dipisah. Kalau ikut dihitung, seluruh modalnya
+            // terbaca sebagai rugi dan Potensi Gain jadi minus palsu
+            // (Bu Santi, 25 Des 2026: 9 produk = −Rp 25,8 juta).
+            let modalTanpaHarga = 0;
+            let produkTanpaHarga = 0;
             for (const p of active) {
+              totalItems += p.stock;
+              if (p.sellingPrice <= 0) {
+                if (p.stock > 0) {
+                  modalTanpaHarga += p.purchasePrice * p.stock;
+                  produkTanpaHarga += 1;
+                }
+                continue;
+              }
               totalModal += p.purchasePrice * p.stock;
               totalJual += p.sellingPrice * p.stock;
-              totalItems += p.stock;
             }
             const potensi = totalJual - totalModal;
             const margin = totalJual > 0 ? (potensi / totalJual) * 100 : 0;
@@ -740,6 +753,17 @@ export function InventoryPage() {
                     <p className={`relative text-xs mt-0.5 ${th.txm}`}>{margin.toFixed(1)}%</p>
                   </div>
                 </div>
+                {produkTanpaHarga > 0 && (
+                  <div className={`mt-3 rounded-xl border border-dashed px-3 py-2.5 text-xs ${th.bdr} ${th.txm}`}>
+                    <p>
+                      <span className={`font-bold ${th.tx}`}>Stok belum dijual (harga jual Rp 0):</span>{" "}
+                      {produkTanpaHarga} produk · modal {$(modalTanpaHarga)}
+                    </p>
+                    <p className={`mt-0.5 ${th.txf}`}>
+                      Tidak dihitung di Potensi Gain. Total modal seluruh stok {$(totalModal + modalTanpaHarga)}.
+                    </p>
+                  </div>
+                )}
               </div>
             );
           })()}
