@@ -86,7 +86,10 @@ export function InventoryPage() {
   const updateProduct = useProductStore(s => s.updateProduct);
   const toggleActive = useProductStore(s => s.toggleActive);
   const { movements, addMovement, updatePaymentStatus } = useInventoryStore();
-  const { addBatch, consumeFIFO, getExpiringBatches } = useBatchStore();
+  const { addBatch, consumeFIFO, getExpiringBatches, tandaiHabis } = useBatchStore();
+  // Batch yang sedang ditanya "sudah habis?" di tab Kedaluwarsa.
+  const [konfirmasiBatch, setKonfirmasiBatch] = useState<string | null>(null);
+  const [batchDiproses, setBatchDiproses] = useState<string | null>(null);
   const batches = useBatchStore(s => s.batches);
   const user = useAuthStore(s => s.user)!;
   const canWrite = INVENTORY_WRITE_ROLES.includes(user.role);
@@ -1217,9 +1220,11 @@ export function InventoryPage() {
                 const isExpired = days <= 0;
                 const isUrgent = days > 0 && days <= 14;
 
+                const tanya = konfirmasiBatch === batch.id;
                 return (
-                  <div key={batch.id} onClick={() => product && setDetailProductId(product.id)}
-                    className={`flex items-center justify-between px-4 py-3 border-b last:border-0 cursor-pointer active:opacity-70 ${th.bdrSoft}`}>
+                  <div key={batch.id} className={`border-b last:border-0 ${th.bdrSoft}`}>
+                  <div onClick={() => product && setDetailProductId(product.id)}
+                    className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer active:opacity-70">
                     <div className="min-w-0 flex-1">
                       <p
                         className={`font-display text-base font-black truncate ${th.tx}`}
@@ -1243,6 +1248,52 @@ export function InventoryPage() {
                         {isExpired ? t.alreadyExpired : `${t.expiringIn} ${days} ${t.days}`}
                       </span>
                     </div>
+                    {canWrite && !tanya && (
+                      <button
+                        type="button"
+                        onClick={e => { e.stopPropagation(); setKonfirmasiBatch(batch.id); }}
+                        className={`shrink-0 px-3 py-2 rounded-xl border text-sm font-bold ${th.bdr} ${th.txm}`}
+                        aria-label={`Keluarkan ${product ? product.nameId : "batch"} dari peringatan`}>
+                        Sudah habis
+                      </button>
+                    )}
+                  </div>
+                  {/* Konfirmasi menyebut akibatnya: hilang dari daftar, stok
+                      produk TIDAK berubah. Batch tetap tersimpan sebagai riwayat. */}
+                  {tanya && (
+                    <div className={`mx-4 mb-3 rounded-xl border p-3 ${th.bdr} ${th.card2}`} role="alert">
+                      <p className={`text-sm font-bold ${th.tx}`}>Barang ini sudah tidak ada di rak?</p>
+                      <p className={`text-sm mt-0.5 ${th.txm}`}>
+                        Peringatannya hilang dari daftar. Angka stok produk tidak berubah; kalau stoknya juga perlu dikoreksi, pakai Sesuaikan Stok.
+                      </p>
+                      <div className="flex gap-2 mt-2.5">
+                        <button
+                          type="button"
+                          disabled={batchDiproses === batch.id}
+                          onClick={async () => {
+                            setBatchDiproses(batch.id);
+                            try {
+                              await tandaiHabis(batch.id);
+                              setKonfirmasiBatch(null);
+                              toast.success("Dikeluarkan dari peringatan kedaluwarsa");
+                            } catch {
+                              toast.error("Gagal menyimpan. Coba lagi.");
+                            } finally {
+                              setBatchDiproses(null);
+                            }
+                          }}
+                          className="px-4 py-2 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-cherry-400 to-cherry-500 disabled:opacity-50">
+                          {batchDiproses === batch.id ? "Menyimpan..." : "Ya, sudah habis"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setKonfirmasiBatch(null)}
+                          className={`px-4 py-2 rounded-xl text-sm font-bold ${th.elev} ${th.txm}`}>
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   </div>
                 );
               })}

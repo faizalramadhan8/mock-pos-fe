@@ -145,8 +145,13 @@ export function kelasMember(
  * diminta kembali Bu Santi 30 Okt 2026 sebagai pilihan KETIGA, bukan pengganti.
  *
  * Target kelas (4 Nov 2026) cocok PERSIS, tanpa urutan bertingkat: member
- * Platinum tidak otomatis kebagian tier Gold. Kalau satu harga dimaksudkan
- * untuk dua kelas, buat tiernya dua kali.
+ * Platinum tidak otomatis kebagian tier Gold.
+ *
+ * Target gabungan (25 Des 2026, permintaan Bu Santi): satu tier untuk
+ * beberapa kelas sekaligus, supaya harga yang sama tidak perlu dibuat dua
+ * atau tiga kali. `class_any` = ketiga kelas; beda dengan `all_members`
+ * karena member tanpa kelas (poin < 5) tidak ikut. Nilainya sengaja pendek:
+ * kolom target_type cuma VARCHAR(20).
  */
 export type PriceTierTarget =
   | "all_customers"
@@ -154,6 +159,9 @@ export type PriceTierTarget =
   | "class_platinum"
   | "class_gold"
   | "class_silver"
+  | "class_platinum_gold"
+  | "class_gold_silver"
+  | "class_any"
   | "member_specific";
 
 /**
@@ -171,17 +179,23 @@ export function labelTargetTier(t: PriceTierTarget, jumlahMember = 0): string {
     case "class_platinum": return "Platinum";
     case "class_gold": return "Gold";
     case "class_silver": return "Silver";
+    case "class_platinum_gold": return "Platinum + Gold";
+    case "class_gold_silver": return "Gold + Silver";
+    case "class_any": return "Platinum + Gold + Silver";
     case "member_specific": return `${jumlahMember} member`;
     default: return "Semua customer";
   }
 }
 
-/** Target tier → kelas member yang dituntutnya. null kalau bukan target kelas. */
-export function kelasDariTarget(t: PriceTierTarget): MemberClass | null {
+/** Target tier → kelas member yang boleh memakainya. null kalau bukan target kelas. */
+export function kelasDariTarget(t: PriceTierTarget): MemberClass[] | null {
   switch (t) {
-    case "class_platinum": return "platinum";
-    case "class_gold": return "gold";
-    case "class_silver": return "silver";
+    case "class_platinum": return ["platinum"];
+    case "class_gold": return ["gold"];
+    case "class_silver": return ["silver"];
+    case "class_platinum_gold": return ["platinum", "gold"];
+    case "class_gold_silver": return ["gold", "silver"];
+    case "class_any": return ["platinum", "gold", "silver"];
     default: return null;
   }
 }

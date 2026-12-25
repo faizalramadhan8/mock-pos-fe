@@ -82,4 +82,7 @@ export const batchApi = {
 
   consumeFifo: (productId: string, quantity: number) =>
     api.post('/inventory/batches/consume-fifo', { product_id: productId, quantity }),
+
+  /** Keluarkan batch dari peringatan kedaluwarsa (barang sudah habis di rak). Stok produk tidak berubah. */
+  tandaiHabis: (id: string) => api.post(`/inventory/batches/${id}/habis`, {}),
 };

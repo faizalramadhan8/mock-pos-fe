@@ -1022,6 +1022,8 @@ interface BatchState {
   consumeFIFO: (productId: string, qty: number) => void;
   getNearestExpiry: (productId: string) => string | null;
   getExpiringBatches: (withinDays: number) => StockBatch[];
+  /** Melempar galat kalau server menolak; state baru diubah setelah server setuju. */
+  tandaiHabis: (id: string) => Promise<void>;
 }
 export const useBatchStore = create<BatchState>((set, get) => ({
   batches: [],
@@ -1050,6 +1052,10 @@ export const useBatchStore = create<BatchState>((set, get) => ({
       .filter(b => b.productId === productId && b.quantity > 0 && b.expiryDate)
       .sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())[0];
     return batch?.expiryDate || null;
+  },
+  tandaiHabis: async (id) => {
+    await batchApi.tandaiHabis(id);
+    set(s => ({ batches: s.batches.map(b => (b.id === id ? { ...b, quantity: 0 } : b)) }));
   },
   getExpiringBatches: (withinDays) => {
     const now = new Date();

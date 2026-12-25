@@ -538,11 +538,15 @@ export function tierBerlaku(
   if (t.target === "member_specific") {
     return (t.members || []).some(m => m.id === member.id);
   }
-  // Target kelas: cocok PERSIS dengan kelas yang berlaku (kunci manual atau
-  // dari poin). Member tanpa kelas tidak pernah cocok, dan Platinum tidak ikut
-  // kebagian tier Gold. Lihat PriceTierTarget di types.
+  // Target kelas: kelas yang berlaku (kunci manual atau dari poin) harus ada
+  // di daftar kelas target. Member tanpa kelas tidak pernah cocok, dan
+  // Platinum tidak ikut kebagian tier Gold kecuali targetnya gabungan yang
+  // memang menyebut Platinum. Lihat PriceTierTarget di types.
   const kelas = kelasDariTarget(t.target);
-  if (kelas) return kelasMember(member) === kelas;
+  if (kelas) {
+    const km = kelasMember(member);
+    return km !== null && kelas.includes(km);
+  }
   return false;
 }
 
