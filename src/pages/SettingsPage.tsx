@@ -15,6 +15,7 @@ import { authApi, deviceApi, type DeviceRes } from "@/api/auth";
 import type { Role, BankAccount } from "@/types";
 import { BranchSettings } from "@/components/BranchSettings";
 import { branchApi } from "@/api/branches";
+import { CABANG_BAWAAN, cabangDariHost } from "@/lib/alamat";
 
 type SettingsTab = "preferences" | "store" | "branches" | "team" | "activity";
 const DEFAULT_PASSWORD = "bakeshop123";
@@ -60,7 +61,7 @@ export function SettingsPage() {
 
   // ─── Bank Accounts ───
   const [showAddBank, setShowAddBank] = useState(false);
-  const [bankForm, setBankForm] = useState<{ location: "store" | "home"; bankName: string; accountNumber: string; accountHolder: string }>({ location: "store", bankName: "", accountNumber: "", accountHolder: "" });
+  const [bankForm, setBankForm] = useState<{ location: "store" | "home"; branchId: string; bankName: string; accountNumber: string; accountHolder: string }>({ location: "store", branchId: "", bankName: "", accountNumber: "", accountHolder: "" });
   const [bankFormErrors, setBankFormErrors] = useState<Record<string, boolean>>({});
   const [savingBank, setSavingBank] = useState(false);
   const [bankError, setBankError] = useState<string | null>(null);
@@ -99,10 +100,10 @@ export function SettingsPage() {
     setBankError(null);
     setSavingBank(true);
     try {
-      await settings.addBankAccount({ id: genId(), ...bankForm } as BankAccount);
+      await settings.addBankAccount({ id: genId(), ...bankForm, branchId: user?.role === "superadmin" ? cabangRekening : "" } as BankAccount);
       // Modal baru ditutup SETELAH server mengonfirmasi. Menutupnya lebih awal
       // adalah yang bikin gagal simpan terlihat seperti berhasil.
-      setBankForm({ location: "store", bankName: "", accountNumber: "", accountHolder: "" });
+      setBankForm({ location: "store", branchId: "", bankName: "", accountNumber: "", accountHolder: "" });
       setBankQuery("");
       setShowAddBank(false);
       toast.success(lang === "id" ? "Rekening tersimpan" : "Bank account saved");
@@ -135,22 +136,32 @@ export function SettingsPage() {
   // Cabang yang punya toko fisik = cabang yang punya kasir (satu cabang per
   // karyawan, Tahap 2a). Admin hanya boleh menambah ke cabangnya sendiri;
   // backend menolak yang lain, jadi pilihannya juga dibatasi di sini.
-  const [cabangKasir, setCabangKasir] = useState<{ id: string; area: string }[]>([]);
+  const [cabangSemua, setCabangSemua] = useState<{ id: string; slug: string; area: string; type: string }[]>([]);
   useEffect(() => {
     branchApi.listPublic()
       .then(res => {
-        let list = (res.body || []).filter(b => b.type !== "online").map(b => ({ id: b.id, area: b.area }));
+        let list = (res.body || []).map(b => ({ id: b.id, slug: b.slug, area: b.area, type: b.type }));
         if (user?.role !== "superadmin" && user?.branchId) list = list.filter(b => b.id === user.branchId);
-        setCabangKasir(list);
+        setCabangSemua(list);
       })
-      .catch(() => setCabangKasir([]));
+      .catch(() => setCabangSemua([]));
   }, [user?.role, user?.branchId]);
+  const cabangKasir = cabangSemua.filter(b => b.type !== "online");
+  // Toko online per cabang (26 Des 2026): admin toko online terikat SATU
+  // cabang yang berjualan online (aturan backend cabangKaryawan).
+  const cabangOnline = cabangSemua.filter(b => b.type !== "offline");
+  const pilihanCabangReg = regForm.role === "ecom_admin" ? cabangOnline : cabangKasir;
   // Satu pilihan saja = langsung terpilih; tidak ada yang perlu diputuskan.
-  const cabangTerpilih = regForm.branchId || (cabangKasir.length === 1 ? cabangKasir[0].id : "");
-  // Admin toko online tidak terikat cabang: panel /shop/admin sekarang
-  // mengelola semua toko online (tab Online Rumah / Online Bekasi), belum
-  // per cabang. Role lain wajib satu cabang (aturan backend perluCabang).
-  const butuhCabang = regForm.role !== "ecom_admin";
+  // Cabang yang sudah dipilih tapi tidak cocok dengan peran baru diabaikan.
+  const cabangTerpilih = pilihanCabangReg.some(b => b.id === regForm.branchId)
+    ? regForm.branchId
+    : (pilihanCabangReg.length === 1 ? pilihanCabangReg[0].id : "");
+  // Semua peran karyawan wajib satu cabang (aturan backend perluCabang).
+  const butuhCabang = true;
+  // Cabang aktif superadmin = alamat yang sedang dibuka (sama dengan
+  // middleware CabangAktif). Rekening tanpa pilihan masuk ke cabang ini.
+  const slugAktif = cabangDariHost() || CABANG_BAWAAN;
+  const cabangRekening = bankForm.branchId || cabangSemua.find(b => b.slug === slugAktif)?.id || "";
   // Admin cabang dan admin toko online hanya boleh dibuat superadmin
   // (backend bolehMemberiRole menolak selain kasir/staf untuk admin).
   const pilihanRole: Role[] = user?.role === "superadmin"
@@ -627,11 +638,9 @@ export function SettingsPage() {
                                 rekening tanpa label jadi ambigu — "belum
                                 diatur" atau "memang Bekasi"? */}
                             <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
-                              acc.location === "home"
-                                ? "bg-cherry-100 text-[#BE123C]"
-                                : `${th.elev} ${th.txm}`
+                              `${th.elev} ${th.txm}`
                             }`}>
-                              {acc.location === "home" ? "Online Rumah" : (acc.branchName || "Toko Bekasi")}
+                              {acc.branchName || "Cabang ini"}
                             </span>
                           </div>
                           <p className={`text-sm font-mono mt-0.5 ${th.tx}`}>{acc.accountNumber}</p>
@@ -731,11 +740,11 @@ export function SettingsPage() {
                             memindahkan karyawan keluar dari cabangnya. */}
                         <div className={`rounded-xl border p-3 ${th.card2} ${th.bdr}`}>
                           <p className={`text-xs font-bold mb-2 ${th.tx}`}>Cabang</p>
-                          {u.role === "ecom_admin" || u.role === "ecom_superadmin" ? (
+                          {u.role === "ecom_superadmin" ? (
                             <p className={`text-sm font-medium ${th.txm}`}>Tidak terikat cabang (semua toko online)</p>
-                          ) : user?.role === "superadmin" && cabangKasir.length > 1 ? (
+                          ) : user?.role === "superadmin" && (u.role === "ecom_admin" ? cabangOnline : cabangKasir).length > 1 ? (
                             <div className="flex flex-wrap gap-2">
-                              {cabangKasir.map(b => (
+                              {(u.role === "ecom_admin" ? cabangOnline : cabangKasir).map(b => (
                                 <button key={b.id} disabled={u.branchId === b.id}
                                   onClick={async () => {
                                     try { await updateUser(u.id, { branchId: b.id }); } catch { return; }
@@ -948,47 +957,37 @@ export function SettingsPage() {
       {/* MODAL: Add Bank Account                        */}
       {/* ═══════════════════════════════════════════════ */}
       {showAddBank && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center animate-fade-in" onClick={() => { if (savingBank) return; setShowAddBank(false); setBankError(null); setBankForm({ location: "store", bankName: "", accountNumber: "", accountHolder: "" }); setBankQuery(""); setShowBankDropdown(false); }}>
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center animate-fade-in" onClick={() => { if (savingBank) return; setShowAddBank(false); setBankError(null); setBankForm({ location: "store", branchId: "", bankName: "", accountNumber: "", accountHolder: "" }); setBankQuery(""); setShowBankDropdown(false); }}>
           <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" />
           <div className={`relative w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] border overflow-hidden ${th.card} ${th.bdr} animate-slide-up`} onClick={e => e.stopPropagation()}>
             <div className={`flex items-center justify-between px-6 py-4 border-b ${th.bdr}`}>
               <h3 className={`font-extrabold text-base tracking-tight ${th.tx}`}>{t.addBankAccount}</h3>
-              <button onClick={() => { setShowAddBank(false); setBankForm({ location: "store", bankName: "", accountNumber: "", accountHolder: "" }); setBankQuery(""); setShowBankDropdown(false); }}
+              <button onClick={() => { setShowAddBank(false); setBankForm({ location: "store", branchId: "", bankName: "", accountNumber: "", accountHolder: "" }); setBankQuery(""); setShowBankDropdown(false); }}
                 aria-label="Close" className={`p-1.5 rounded-lg ${th.elev} ${th.txm}`}><X size={14} strokeWidth={2.5} /></button>
             </div>
             <div className="px-6 py-5 flex flex-col gap-3">
-              {/* Tempat pemilik rekening. Ditaruh paling atas karena ini yang
-                  menentukan rekeningnya tampil di mana — salah pilih berarti
-                  customer online tidak melihat rekening apa pun, atau justru
-                  transfer ke rekening Bekasi. */}
-              {/* Hanya superadmin: rekening Online Rumah (Cilangkap) tidak punya
-                  POS sendiri, jadi diurus dari sini. Admin selalu menambah
-                  rekening cabangnya sendiri (dipaksa backend juga). */}
-              {/* Disembunyikan sejak toko online rumah digabung ke Bekasi
-                  (6 Des 2026, migration 000092): rekening selalu milik cabang
-                  aktif. Rekening Bekasi dipakai juga oleh toko online Bekasi. */}
-              {false && user?.role === "superadmin" && (
+              {/* Cabang pemilik rekening, hanya superadmin (26 Des 2026). Cabang
+                  "online saja" tidak punya kasir, jadi rekeningnya hanya bisa
+                  ditambah dari sini. Admin selalu menambah rekening cabangnya
+                  sendiri (dipaksa backend juga). Ditaruh paling atas karena
+                  salah pilih = customer mentransfer ke rekening cabang lain. */}
+              {user?.role === "superadmin" && cabangSemua.length > 1 && (
               <div>
-                <p className={`text-xs font-semibold mb-1.5 ${th.txm}`}>Untuk</p>
-                <div className="flex gap-2" role="group" aria-label="Tempat pemilik rekening">
-                  {([
-                    ["store", user?.branchName || "Cabang ini"],
-                    ["home", "Online Rumah"],
-                  ] as const).map(([k, label]) => (
-                    <button key={k} type="button"
-                      onClick={() => setBankForm(f => ({ ...f, location: k }))}
-                      aria-pressed={bankForm.location === k}
-                      className={`flex-1 min-h-11 rounded-2xl text-sm font-bold border ${
-                        bankForm.location === k
+                <p className={`text-xs font-semibold mb-1.5 ${th.txm}`}>Rekening cabang</p>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Cabang pemilik rekening">
+                  {cabangSemua.map(b => (
+                    <button key={b.id} type="button"
+                      onClick={() => setBankForm(f => ({ ...f, branchId: b.id }))}
+                      aria-pressed={cabangRekening === b.id}
+                      className={`min-h-11 px-2 rounded-2xl text-sm font-bold border ${
+                        cabangRekening === b.id
                           ? "text-white border-transparent bg-gradient-to-r from-cherry-400 to-cherry-500"
                           : `${th.bdr} ${th.txm}`
-                      }`}>{label}</button>
+                      }`}>{b.area}</button>
                   ))}
                 </div>
                 <p className={`text-xs mt-1.5 leading-relaxed ${th.txf}`}>
-                  {bankForm.location === "home"
-                    ? "Ditampilkan ke customer toko online rumah saat transfer."
-                    : "Dipakai untuk invoice pending dari kasir cabang ini."}
+                  Dipakai untuk invoice pending kasir dan transfer customer toko online cabang itu.
                 </p>
               </div>
               )}
@@ -1051,7 +1050,7 @@ export function SettingsPage() {
                 </p>
               )}
               <div className="flex gap-2 mt-1">
-                <button onClick={() => { setShowAddBank(false); setBankError(null); setBankForm({ location: "store", bankName: "", accountNumber: "", accountHolder: "" }); setBankQuery(""); setShowBankDropdown(false); }}
+                <button onClick={() => { setShowAddBank(false); setBankError(null); setBankForm({ location: "store", branchId: "", bankName: "", accountNumber: "", accountHolder: "" }); setBankQuery(""); setShowBankDropdown(false); }}
                   disabled={savingBank}
                   className={`flex-1 py-3 rounded-2xl text-sm font-bold border disabled:opacity-40 ${th.bdr} ${th.txm}`}>{t.cancel}</button>
                 <button onClick={handleAddBank}
@@ -1116,18 +1115,26 @@ export function SettingsPage() {
                   perlu dipilih. */}
               <div>
                 <p className={`text-xs font-semibold mb-1.5 ${th.txm}`}>Cabang</p>
-                {!butuhCabang ? (
-                  <p className={`px-4 py-3 rounded-2xl border text-sm ${th.bdr} ${th.txm}`}>
-                    Tidak terikat cabang. Mengelola semua toko online di panel toko online
-                    (pesanan, produk, pengaturan), dan tidak bisa membuka kasir.
+                {regForm.role === "ecom_admin" && (
+                  <p className={`text-xs mb-1.5 ${th.txf}`}>
+                    Mengelola toko online cabang ini saja (pesanan, produk khusus online, pengaturan), dan tidak bisa membuka kasir.
                   </p>
-                ) : cabangKasir.length <= 1 ? (
+                )}
+                {pilihanCabangReg.length === 0 ? (
+                  <p className={`px-4 py-3 rounded-2xl border text-sm ${th.bdr} ${th.txm}`}>
+                    {cabangSemua.length === 0
+                      ? "Memuat cabang…"
+                      : regForm.role === "ecom_admin"
+                        ? "Belum ada cabang yang berjualan online. Ubah jenis cabang di Pengaturan → Cabang."
+                        : "Belum ada cabang dengan kasir."}
+                  </p>
+                ) : pilihanCabangReg.length === 1 ? (
                   <p className={`px-4 py-3 rounded-2xl border text-sm font-bold ${th.bdr} ${th.tx}`}>
-                    {cabangKasir[0]?.area || "Memuat cabang…"}
+                    {pilihanCabangReg[0].area}
                   </p>
                 ) : (
                   <div className="grid grid-cols-2 gap-2">
-                    {cabangKasir.map(b => (
+                    {pilihanCabangReg.map(b => (
                       <button key={b.id} onClick={() => { setRegForm(f => ({ ...f, branchId: b.id })); setRegFormErrors(p => ({ ...p, branch: false })); }}
                         className={`py-3 rounded-2xl text-sm font-bold ${
                           cabangTerpilih === b.id ? "text-white bg-gradient-to-r from-cherry-400 to-cherry-500" : `border ${th.bdr} ${th.txm}`

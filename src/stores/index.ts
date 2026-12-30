@@ -1429,6 +1429,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     // tetap terbuka dengan pesan salahnya.
     await settingsApi.addBankAccount({
       location: account.location ?? "store",
+      branch_id: account.branchId || undefined,
       bank_name: account.bankName, account_number: account.accountNumber, account_holder: account.accountHolder,
     });
     await get().fetchSettings();

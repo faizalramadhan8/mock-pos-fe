@@ -34,11 +34,15 @@ export interface UpdateBranchBody {
   pickup_enabled?: boolean;
   /** Nonaktifkan cabang: kasirnya tertutup, hilang dari landing. Data tetap. */
   is_active?: boolean;
+  /** Jenis cabang (26 Des 2026). Ditolak untuk cabang pertama, dan "online"
+   *  ditolak selama cabang masih punya karyawan kasir. */
+  type?: BranchRes['type'];
 }
 
-/** Buka cabang baru (Tahap 4). Selalu toko fisik (kasir) untuk sementara. */
+/** Buka cabang baru (Tahap 4). Jenis bawaan toko fisik. */
 export interface CreateBranchBody {
   slug: string;
+  type?: BranchRes['type'];
   name: string;
   area: string;
   address?: string;

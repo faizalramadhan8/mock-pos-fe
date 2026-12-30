@@ -196,7 +196,7 @@ export function DashboardPage({ onNavigate }: { onNavigate?: (page: PageId) => v
       const key = isEcom ? (src === "home" ? "__home__" : "__ecom__") : o.createdBy;
       const u = isEcom ? undefined : users.find(u => u.id === o.createdBy);
       const uname = isEcom
-        ? (src === "home" ? "Online Rumah" : "Online (Bekasi)")
+        ? "Toko online"
         : (u?.name || "(User)");
       const prev = byUser.get(key) || { id: key, name: uname, count: 0, total: 0, cash: 0, qris: 0, transfer: 0 };
       prev.count += 1;

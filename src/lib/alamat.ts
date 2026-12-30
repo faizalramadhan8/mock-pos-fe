@@ -70,6 +70,15 @@ export function urlTokoCabang(cabang: string): string {
   return d ? asal(`${cabang}.${d}`) + "/shop/" : "/shop/";
 }
 
+/**
+ * URL panel toko online cabang (26 Des 2026: toko online per cabang):
+ * <slug>.tbksanti.id/shop/admin. Di localhost/IP jatuh ke alamat yang sama.
+ */
+export function urlPanelCabang(cabang: string, path: string = "/shop/admin"): string {
+  const d = domainUtama();
+  return d ? asal(`${cabang}.${d}`) + path : path;
+}
+
 /** URL POS cabang. Di localhost/IP jatuh ke /kasir/ di alamat yang sama. */
 export function urlKasir(cabang: string = CABANG_BAWAAN): string {
   const d = domainUtama();
@@ -190,6 +199,13 @@ export function arahkanSesuaiRole(role: string, cabang?: string): boolean {
   if (role === "user") {
     // Kembali ke toko yang tadi dibuka (alamat cabang), kalau ada.
     window.location.href = alamatKembali() || urlUtama("/shop/");
+    return true;
+  }
+  // Admin toko online mengelola toko cabangnya, jadi panelnya dibuka di
+  // alamat cabang itu (toko online per cabang, 26 Des 2026). Pengelola
+  // semua toko masuk lewat domain utama (cabang bawaan) lalu pindah cabang.
+  if (role === "ecom_admin" && cabang) {
+    window.location.href = urlPanelCabang(cabang);
     return true;
   }
   if (role === "ecom_admin" || role === "ecom_superadmin") {

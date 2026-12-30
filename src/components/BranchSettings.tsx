@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, MapPin, Camera, ExternalLink, ChevronDown, ChevronUp, Plus, CheckCircle2 } from "lucide-react";
-import { urlKasir } from "@/lib/alamat";
+import { urlKasir, urlPanelCabang } from "@/lib/alamat";
 import toast from "react-hot-toast";
 import { useThemeClasses } from "@/hooks/useThemeClasses";
 import { branchApi, type BranchRes, type UpdateBranchBody } from "@/api/branches";
@@ -68,6 +68,38 @@ const TIPE: Record<BranchRes["type"], string> = {
   offline: "Toko saja",
 };
 
+const PILIHAN_TIPE: { v: BranchRes["type"]; judul: string; ket: string }[] = [
+  { v: "offline", judul: "Toko fisik", ket: "Kasir di toko, tanpa toko online" },
+  { v: "hybrid", judul: "Toko + online", ket: "Kasir di toko dan toko online" },
+  { v: "online", judul: "Online saja", ket: "Toko online, tanpa kasir" },
+];
+
+/**
+ * Jenis cabang (toko online per cabang, 26 Des 2026). Toko online cabang
+ * hanya menjual produk khusus online, dibayar transfer ke rekening cabang
+ * itu; Midtrans sementara hanya untuk cabang pertama.
+ */
+function PilihTipe({ value, onChange, disabled }: {
+  value: BranchRes["type"]; onChange: (v: BranchRes["type"]) => void; disabled?: boolean;
+}) {
+  const th = useThemeClasses();
+  return (
+    <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Jenis cabang">
+      {PILIHAN_TIPE.map(o => {
+        const aktif = value === o.v;
+        return (
+          <button key={o.v} type="button" role="radio" aria-checked={aktif} disabled={disabled}
+            onClick={() => onChange(o.v)}
+            className={`min-h-[56px] text-left rounded-2xl border px-4 py-3 disabled:opacity-55 disabled:cursor-not-allowed ${aktif ? "border-cherry-500 bg-cherry-50" : th.bdr}`}>
+            <p className={`text-sm font-bold ${aktif ? "text-cherry-700" : th.tx}`}>{o.judul}</p>
+            <p className={`text-xs ${aktif ? "text-cherry-700/80" : th.txm}`}>{o.ket}</p>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function BranchCard({ b, open, onToggle, onSaved }: {
   b: BranchRes; open: boolean; onToggle: () => void; onSaved: (b: BranchRes) => void;
 }) {
@@ -83,9 +115,10 @@ function BranchCard({ b, open, onToggle, onSaved }: {
   // online dan seluruh riwayatnya bergantung padanya.
   const cabangLama = !!b.legacy_location;
   const fileRef = useRef<HTMLInputElement>(null);
-  const tokoFisik = b.type !== "online";
+  const [tipe, setTipe] = useState<BranchRes["type"]>(b.type);
+  const tokoFisik = tipe !== "online";
   // Ambil di toko butuh toko fisik DAN toko online (checkout-nya di sana).
-  const bisaAmbil = b.type === "hybrid";
+  const bisaAmbil = tipe === "hybrid";
 
   const set = (k: keyof ReturnType<typeof dariCabang>, v: string) => setForm(prev => ({ ...prev, [k]: v }));
 
@@ -115,6 +148,7 @@ function BranchCard({ b, open, onToggle, onSaved }: {
     };
     if (bisaAmbil) body.pickup_enabled = ambil;
     if (!cabangLama) body.is_active = aktif;
+    if (!cabangLama && tipe !== b.type) body.type = tipe;
     if (titik.lat !== null && titik.lng !== null) { body.latitude = titik.lat; body.longitude = titik.lng; }
     else body.clear_point = true;
     setSaving(true);
@@ -168,6 +202,22 @@ function BranchCard({ b, open, onToggle, onSaved }: {
             <p className={label}>Nomor WA</p>
             <input value={form.phone} onChange={e => set("phone", e.target.value)} className={inp} inputMode="tel"
               placeholder="08xxxxxxxxxx" maxLength={20} />
+          </div>
+
+          <div>
+            <p className={label}>Jenis cabang</p>
+            <PilihTipe value={tipe} onChange={setTipe} disabled={cabangLama} />
+            <p className={`text-xs mt-1 ${th.txm}`}>
+              {cabangLama
+                ? "Jenis cabang pertama tidak bisa diubah dari sini."
+                : tipe !== b.type && tipe === "online"
+                  ? "Online saja = tanpa kasir. Pindahkan dulu karyawan kasir cabang ini ke cabang lain, kalau tidak penyimpanan ditolak."
+                  : tipe !== b.type && b.type !== "offline" && tipe === "offline"
+                    ? "Toko online cabang ini akan tertutup untuk customer. Produk dan pesanannya tetap tersimpan."
+                    : tipe !== b.type
+                      ? `Toko online cabang ini dibuka di ${b.slug}.tbksanti.id/shop. Isi pengaturannya di panel toko online, lalu nyalakan Tayang.`
+                      : TIPE[tipe]}
+            </p>
           </div>
 
           {tokoFisik ? (
@@ -343,6 +393,7 @@ function BukaCabang({ onCreated }: { onCreated: (b: BranchRes) => void }) {
   const th = useThemeClasses();
   const [buka, setBuka] = useState(false);
   const [form, setForm] = useState({ slug: "", name: "", area: "", address: "", phone: "", opening_hours: "" });
+  const [tipe, setTipe] = useState<BranchRes["type"]>("offline");
   const [saving, setSaving] = useState(false);
   const [jadi, setJadi] = useState<BranchRes | null>(null);
   const slugSah = POLA_SLUG.test(form.slug);
@@ -354,11 +405,12 @@ function BukaCabang({ onCreated }: { onCreated: (b: BranchRes) => void }) {
     if (!slugSah || !form.name.trim() || !form.area.trim()) return;
     setSaving(true);
     try {
-      const res = await branchApi.create({ ...form, slug: form.slug.trim() });
+      const res = await branchApi.create({ ...form, slug: form.slug.trim(), type: tipe });
       if (res.body) {
         onCreated(res.body);
         setJadi(res.body);
         setForm({ slug: "", name: "", area: "", address: "", phone: "", opening_hours: "" });
+        setTipe("offline");
       }
     } catch (e) {
       // Form tetap terbuka dengan isiannya; jangan pernah terlihat jadi
@@ -376,12 +428,23 @@ function BukaCabang({ onCreated }: { onCreated: (b: BranchRes) => void }) {
           <CheckCircle2 size={20} className="text-emerald-600" aria-hidden /> Cabang {jadi.area} dibuka
         </p>
         <p className={`text-sm mt-1 ${th.txm}`}>Cabang baru mulai kosong. Langkah berikutnya:</p>
-        <ol className={`mt-3 flex flex-col gap-2 text-sm list-decimal pl-5 ${th.tx}`}>
-          <li>Tambah karyawan: Pengaturan → Tim → Daftar Staf, pilih cabang <b>{jadi.area}</b>.</li>
-          <li>Buka kasir cabang di <a className={`underline font-bold ${th.acc}`} href={urlKasir(jadi.slug)}>{jadi.slug}.tbksanti.id/kasir</a>, lalu isi kategori, supplier, dan produk di menu Stok.</li>
-          <li>Hitung stok awal (opname) lewat Sesuaikan Stok.</li>
-          <li>Di kasir cabang itu: Pengaturan → Toko untuk rekening, dan Keuangan untuk saldo awal kas.</li>
-        </ol>
+        {jadi.type === "online" ? (
+          <ol className={`mt-3 flex flex-col gap-2 text-sm list-decimal pl-5 ${th.tx}`}>
+            <li>Tambah admin toko online: Pengaturan → Tim → Daftar Staf, peran Admin Toko Online, cabang <b>{jadi.area}</b>.</li>
+            <li>Tambah rekening cabang ini: Pengaturan → Toko → Rekening, pilih cabang <b>{jadi.area}</b>. Customer mentransfer ke rekening ini.</li>
+            <li>Buka panel <a className={`underline font-bold ${th.acc}`} href={urlPanelCabang(jadi.slug)}>{jadi.slug}.tbksanti.id/shop/admin</a>: isi alamat jemput dan Biteship Area ID, tambah produk, lalu nyalakan Tayang.</li>
+          </ol>
+        ) : (
+          <ol className={`mt-3 flex flex-col gap-2 text-sm list-decimal pl-5 ${th.tx}`}>
+            <li>Tambah karyawan: Pengaturan → Tim → Daftar Staf, pilih cabang <b>{jadi.area}</b>.</li>
+            <li>Buka kasir cabang di <a className={`underline font-bold ${th.acc}`} href={urlKasir(jadi.slug)}>{jadi.slug}.tbksanti.id/kasir</a>, lalu isi kategori, supplier, dan produk di menu Stok.</li>
+            <li>Hitung stok awal (opname) lewat Sesuaikan Stok.</li>
+            <li>Di kasir cabang itu: Pengaturan → Toko untuk rekening, dan Keuangan untuk saldo awal kas.</li>
+            {jadi.type === "hybrid" && (
+              <li>Toko online: buka panel <a className={`underline font-bold ${th.acc}`} href={urlPanelCabang(jadi.slug)}>{jadi.slug}.tbksanti.id/shop/admin</a>, isi alamat jemput dan Biteship Area ID, tambah produk khusus online, lalu nyalakan Tayang.</li>
+            )}
+          </ol>
+        )}
         <button onClick={() => { setJadi(null); setBuka(false); }}
           className={`mt-4 min-h-[44px] px-4 rounded-xl text-sm font-bold border ${th.bdr} ${th.tx}`}>Selesai</button>
       </div>
@@ -403,8 +466,7 @@ function BukaCabang({ onCreated }: { onCreated: (b: BranchRes) => void }) {
         <p className={`text-base font-black ${th.tx}`}>Buka Cabang Baru</p>
         <p className={`text-sm mt-1 ${th.txm}`}>
           Cabang baru mulai kosong: produk, harga, supplier, kategori, stok, member, dan rekening diisi
-          sendiri. Untuk sementara cabang baru berupa toko dengan kasir; toko online untuk cabang baru
-          menyusul.
+          sendiri.
         </p>
       </div>
       <div>
@@ -421,28 +483,13 @@ function BukaCabang({ onCreated }: { onCreated: (b: BranchRes) => void }) {
             : "Dipakai sebagai alamat kasir cabang. Tidak bisa diganti setelah dibuat."}
         </p>
       </div>
-      {/* Jenis cabang. Hanya Toko fisik yang bisa dipilih sekarang: toko
-          online masih mengenali toko lewat kolom location lama (store/home),
-          jadi cabang baru yang dibuat "online" akan punya toko online kosong
-          yang tidak bisa menerima pesanan. Pilihan lain ditampilkan mati
-          dengan alasannya, supaya batasnya terlihat, bukan tersembunyi. */}
       <div>
         <p className={label}>Jenis cabang</p>
-        <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Jenis cabang">
-          {[
-            { v: "offline", judul: "Toko fisik", ket: "Kasir di toko", aktif: true },
-            { v: "hybrid", judul: "Toko + online", ket: "Menyusul", aktif: false },
-            { v: "online", judul: "Online saja", ket: "Menyusul", aktif: false },
-          ].map(o => (
-            <div key={o.v} role="radio" aria-checked={o.aktif} aria-disabled={!o.aktif}
-              className={`rounded-2xl border px-4 py-3 ${o.aktif ? "border-cherry-500 bg-cherry-50" : `${th.bdr} opacity-55`}`}>
-              <p className={`text-sm font-bold ${th.tx}`}>{o.judul}</p>
-              <p className={`text-xs ${th.txm}`}>{o.ket}</p>
-            </div>
-          ))}
-        </div>
+        <PilihTipe value={tipe} onChange={setTipe} />
         <p className={`text-xs mt-1 ${th.txm}`}>
-          Toko online untuk cabang baru belum bisa dibuka: saat ini toko online hanya untuk cabang Bekasi. Cabang baru tetap bisa dibuka sebagai toko dengan kasir, lalu toko online-nya menyusul.
+          {tipe === "offline"
+            ? "Toko online bisa dibuka belakangan dengan mengubah jenisnya."
+            : "Toko online cabang ini hanya menjual produk khusus online, dengan stok sendiri. Customer membayar lewat transfer ke rekening cabang ini (pembayaran otomatis Midtrans menyusul)."}
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">

@@ -429,6 +429,9 @@ export interface BankAccount {
   location?: "store" | "home";
   /** Nama cabang pemilik (Tahap 2b). Superadmin melihat rekening semua cabang. */
   branchName?: string;
+  /** Cabang pemilik saat MENAMBAH (superadmin, 26 Des 2026): rekening cabang
+   *  online saja tidak bisa ditambah dari kasirnya sendiri. Kosong = cabang aktif. */
+  branchId?: string;
   bankName: string;
   accountNumber: string;
   accountHolder: string;

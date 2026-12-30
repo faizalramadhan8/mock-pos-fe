@@ -360,9 +360,9 @@ export function OrdersPage() {
                         "online" saja tidak lagi memberi tahu uangnya masuk ke
                         laci yang mana. */}
                     {(o.orderSource === "ecom" || o.orderSource === "home") && (
-                      <span title={o.orderSource === "home" ? "Pesanan toko online rumah" : "Pesanan toko online Bekasi"}
+                      <span title="Pesanan toko online cabang ini"
                         className={`inline-block text-xs font-bold px-1.5 py-0.5 rounded ${th.dark ? "bg-cherry-900/60 text-cherry-400" : "bg-cherry-100 text-cherry-500"}`}>
-                        {o.orderSource === "home" ? "Rumah" : "Online"}
+                        Online
                       </span>
                     )}
                   </p>
